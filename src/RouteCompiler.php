@@ -6,8 +6,7 @@ namespace MonkeysLegion\Router;
 /**
  * MonkeysLegion Framework — Router Package
  *
- * Compiles a RouteCollection into a method-indexed, trie-optimized
- * structure for O(log n) dispatching.
+ * Compiles a RouteCollection into a method-indexed lookup.
  *
  * Static segments are resolved via hash lookups; regex is only
  * applied to parametric paths — minimizing regex overhead.

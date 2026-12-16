@@ -20,11 +20,11 @@ use InvalidArgumentException;
 /**
  * MonkeysLegion Framework — Router Package
  *
- * High-performance HTTP router with compiled trie matching, PSR-15
+ * High-performance HTTP router with compiled route matching, PSR-15
  * middleware pipeline, and attribute-driven configuration.
  *
  * v2 architecture:
- *  • Compiled route matching via static hash + regex scan.
+ *  • Compiled route matching via static hash + first-segment dynamic index.
  *  • Method-indexed O(1) filtering.
  *  • Cursor-based middleware pipeline (zero anonymous classes).
  *  • Immutable group context via GroupContext value objects.

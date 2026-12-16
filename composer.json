@@ -1,6 +1,6 @@
 {
   "name": "monkeyscloud/monkeyslegion-router",
-  "description": "High-performance attribute-driven HTTP router for MonkeysLegion with compiled trie matching, PSR-15 middleware, and route model binding.",
+  "description": "High-performance attribute-driven HTTP router for MonkeysLegion with compiled route matching, PSR-15 middleware, and route model binding.",
   "type": "library",
   "license": "MIT",
   "keywords": [
