@@ -2,7 +2,7 @@
 
 High-performance, attribute-driven HTTP router for the MonkeysLegion framework.
 
-**PHP 8.4+ required** • PSR-7/15 compliant • Compiled trie matching
+**PHP 8.4+ required** • PSR-7/15 compliant • Compiled route matching
 
 ## Features
 
@@ -233,7 +233,7 @@ The `RouteRateLimiter` middleware reads `#[Throttle]` and returns `429 Too Many 
 Router (dispatch)
   ├── RouteCollection (registration, regex compilation)
   ├── RouteCompiler (splits static/dynamic, method-indexes)
-  ├── CompiledRoutes (O(1) static + O(k) dynamic matching)
+  ├── CompiledRoutes (O(1) static + first-segment dynamic index)
   ├── MiddlewarePipeline (PSR-15, cursor-based, priority-sorted)
   ├── ControllerScanner (directory auto-discovery)
   ├── UrlGenerator (named routes, model binding)
@@ -242,11 +242,15 @@ Router (dispatch)
   └── RouteDebugger (listing, matching, filtering)
 ```
 
+Dynamic matching groups eligible regexes by HTTP method and literal first segment. Small combined regexes reject chunks that cannot match. A chunk that might match is checked against the original regexes so capture values, defaults, candidate order and host filtering are unchanged. Patterns outside the allowlist (including optional segments, greedy captures, custom modifiers and backreferences) still run individually in their original order. Existing route-cache files retain their format; the index is built when compiling or loading routes, not during matching.
+
+See [the local microbenchmark](benchmarks/README.md) for setup, timings and trade-offs.
+
 ## Testing
 
 ```bash
-composer test
-# 81 tests, 156 assertions
+composer install
+vendor/bin/phpunit --bootstrap vendor/autoload.php tests
 ```
 
 ## License

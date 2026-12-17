@@ -10,7 +10,8 @@ namespace MonkeysLegion\Router;
  *
  * Dispatch flow:
  *  1. Hash-lookup in staticMap[method][path] → O(1)
- *  2. Regex scan in dynamicMap[method] → O(k) where k = parametric routes for that method
+ *  2. First-segment lookup and chunked regex rejection for eligible dynamic routes
+ *     (other patterns retain the original ordered regex scan)
  *  3. Across-method scan for 405 detection (only if both fail)
  *
  * @copyright 2026 MonkeysCloud Team
@@ -18,6 +19,9 @@ namespace MonkeysLegion\Router;
  */
 final class CompiledRoutes
 {
+    /** @var array<string, DynamicRouteIndex> */
+    private readonly array $dynamicIndex;
+
     /**
      * @param array<string, array<string, RouteDefinition>>  $staticMap  method → path → RouteDefinition
      * @param array<string, list<RouteDefinition>>           $dynamicMap method → list<RouteDefinition>
@@ -25,7 +29,14 @@ final class CompiledRoutes
     public function __construct(
         private readonly array $staticMap  = [],
         private readonly array $dynamicMap = [],
-    ) {}
+    ) {
+        // The index is derived; keep existing cache files readable and export unchanged.
+        $index = [];
+        foreach ($dynamicMap as $method => $routes) {
+            $index[$method] = new DynamicRouteIndex($routes);
+        }
+        $this->dynamicIndex = $index;
+    }
 
     /**
      * Match a request against the compiled routes (first match only).
@@ -39,11 +50,9 @@ final class CompiledRoutes
             return new MatchResult($this->staticMap[$method][$path]);
         }
 
-        // Step 2: regex scan for dynamic routes
-        foreach (($this->dynamicMap[$method] ?? []) as $route) {
-            if (preg_match($route->regex, $path, $matches)) {
-                $params = $this->extractParams($route, $matches);
-                return new MatchResult($route, $params);
+        if (isset($this->dynamicIndex[$method])) {
+            foreach ($this->dynamicIndex[$method]->matching($path) as [$route, $matches]) {
+                return new MatchResult($route, $this->extractParams($route, $matches));
             }
         }
 
@@ -67,11 +76,9 @@ final class CompiledRoutes
             $matches[] = new MatchResult($this->staticMap[$method][$path]);
         }
 
-        // Regex scan for dynamic routes
-        foreach (($this->dynamicMap[$method] ?? []) as $route) {
-            if (preg_match($route->regex, $path, $m)) {
-                $params    = $this->extractParams($route, $m);
-                $matches[] = new MatchResult($route, $params);
+        if (isset($this->dynamicIndex[$method])) {
+            foreach ($this->dynamicIndex[$method]->matching($path) as [$route, $m]) {
+                $matches[] = new MatchResult($route, $this->extractParams($route, $m));
             }
         }
 
@@ -107,24 +114,18 @@ final class CompiledRoutes
             }
         }
 
-        // Only scan dynamic routes if static didn't cover all methods
-        if ($this->dynamicMap !== []) {
-            foreach ($this->dynamicMap as $method => $routes) {
-                // Skip if already found via static
-                if (in_array($method, $allowed, true)) {
+        foreach ($this->dynamicIndex as $method => $index) {
+            // Skip if already found via static
+            if (in_array($method, $allowed, true)) {
+                continue;
+            }
+            foreach ($index->matching($path) as [$route]) {
+                if ($domainMatcher !== null && $route->domain !== '' && !$domainMatcher($route->domain, $host)) {
                     continue;
                 }
-                foreach ($routes as $route) {
-                    if (preg_match($route->regex, $path)) {
-                        // Skip if domain doesn't match
-                        if ($domainMatcher !== null && $route->domain !== '' && !$domainMatcher($route->domain, $host)) {
-                            continue;
-                        }
 
-                        $allowed[] = $method;
-                        break;
-                    }
-                }
+                $allowed[] = $method;
+                break;
             }
         }
 
