@@ -86,7 +86,7 @@ final class RouteCache
         }
 
         // Warm OPcache
-        if (function_exists('opcache_compile_file')) {
+        if (function_exists('opcache_compile_file') && opcache_get_status(false) !== false) {
             opcache_compile_file($file);
         }
 

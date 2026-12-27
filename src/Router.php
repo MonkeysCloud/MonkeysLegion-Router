@@ -433,6 +433,18 @@ final class Router
 
             $response = $pipeline->process($request, $finalHandler);
 
+            $deprecation = $result->route->meta['_deprecation'] ?? null;
+            if (is_array($deprecation) && isset($deprecation['since'])) {
+                $response = $response->withHeader('Deprecation', $deprecation['since']);
+                if (($deprecation['sunset'] ?? '') !== '') {
+                    $response = $response->withHeader('Sunset', $deprecation['sunset']);
+                }
+                $link = $deprecation['link'] ?? '';
+                if ($link !== '' && !in_array($link, $response->getHeader('Link'), true)) {
+                    $response = $response->withAddedHeader('Link', $link);
+                }
+            }
+
             // HEAD → strip body
             if ($isHead && $tryMethod === 'GET') {
                 $response = $response->withBody(Stream::createFromString(''));

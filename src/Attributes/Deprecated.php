@@ -10,11 +10,11 @@ use Attribute;
  *
  * Marks an API endpoint as deprecated.
  *
- * The DeprecationMiddleware reads this attribute and adds the
- * Deprecation, Sunset, and Link headers to the response.
+ * Controller discovery records this attribute in the compiled route. A method
+ * declaration overrides a class declaration. See the README for header formats.
  *
  * Usage:
- *   #[Deprecated(reason: 'Use /api/v2/users instead', sunset: 'Wed, 11 Nov 2026 23:59:59 GMT')]
+ *   #[Deprecated(reason: 'Use /api/v2/users instead', since: '@1793491200', sunset: 'Wed, 11 Nov 2026 23:59:59 GMT')]
  *   #[Deprecated(link: 'https://docs.example.com/migration-guide')]
  *
  * @copyright 2026 MonkeysCloud Team
