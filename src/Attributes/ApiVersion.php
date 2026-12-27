@@ -12,7 +12,8 @@ use Attribute;
  *
  * Usage:
  *   #[ApiVersion('v2')]                // URL prefix versioning: /api/v2/
- *   #[ApiVersion('2', strategy: 'header')]  // Accept header versioning
+ *   #[ApiVersion('2', strategy: 'header')]  // Accept: application/json; version=2
+ *   #[ApiVersion('2', strategy: 'query')]   // ?api_version=2
  *
  * @copyright 2026 MonkeysCloud Team
  * @license   MIT

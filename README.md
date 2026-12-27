@@ -80,6 +80,20 @@ final class UserController
 }
 ```
 
+### API versioning
+
+Add `#[ApiVersion]` (from `MonkeysLegion\Router\Attributes`) to a discovered controller or action. A method declaration overrides the controller setting. The selected route provides its declared identifier as `$request->getAttribute('api_version')`.
+
+| Declaration | Request for a route declared as `/api/users` |
+|---|---|
+| `#[ApiVersion('v2')]` | `GET /api/v2/users` |
+| `#[ApiVersion('2', strategy: 'header')]` | `GET /api/users` with `Accept: application/json; version=2` |
+| `#[ApiVersion('2', strategy: 'query')]` | `GET /api/users?api_version=2` |
+
+URL versioning keeps an existing matching `/api/v2/` prefix and rejects a conflicting one at discovery. Use distinct route names for variants; named query-version URLs include the declared query value. Cached routes retain their version settings; rebuild the cache after upgrading or changing attributes.
+
+Header versions also accept concrete vendor JSON media types (`application/vnd.example+json; version=2`). For matching variants, higher `q` wins, ties follow header order, and `q=0` is ignored. A query selector takes precedence over `Accept`; repeated or array-shaped version keys are not selectors. Matching header or query variants take precedence over an unversioned route for the same request method. Without a match, normal unversioned routing or the router's not-found behavior applies. Header-dependent responses include `Vary: Accept`. Version selection chooses a route, not a response media type.
+
 ### Deprecating a route
 
 ```php

@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace MonkeysLegion\Router;
 
 use MonkeysLegion\Router\Attributes\ApiResource;
+use MonkeysLegion\Router\Attributes\ApiVersion;
 use MonkeysLegion\Router\Attributes\Deprecated;
 use MonkeysLegion\Router\Attributes\Middleware as MiddlewareAttribute;
 use MonkeysLegion\Router\Attributes\Route as RouteAttribute;
@@ -149,7 +150,8 @@ final class ControllerScanner
                     ...$route->meta,
                 ];
 
-                $meta = [...$meta, ...$this->deprecationMeta($ref, $method)];
+                [$fullPath, $version] = $this->versionedPath($ref, $method, $fullPath);
+                $meta = [...$meta, ...$this->deprecationMeta($ref, $method), ...$version];
 
                 // Throttle attribute → meta
                 foreach ($method->getAttributes(Throttle::class) as $throttleAttr) {
@@ -210,6 +212,8 @@ final class ControllerScanner
                 $spec = $actionMap[$action];
                 $path = $prefix . $spec['suffix'];
                 $name = $resourceName . '.' . $action;
+                $method = $ref->hasMethod($action) ? $ref->getMethod($action) : null;
+                [$path, $version] = $this->versionedPath($ref, $method, $path);
 
                 $this->router->addRaw(
                     $spec['method'],
@@ -219,11 +223,40 @@ final class ControllerScanner
                     $resource->middleware,
                     meta: [
                         'handler' => [$ref->getName(), $action],
-                        ...$this->deprecationMeta($ref, $ref->hasMethod($action) ? $ref->getMethod($action) : null),
+                        ...$this->deprecationMeta($ref, $method),
+                        ...$version,
                     ],
                 );
             }
         }
+    }
+
+    /** @return array{string, array{_api_version?: array{version: string, strategy: string}}} */
+    private function versionedPath(ReflectionClass $controller, ?ReflectionMethod $method, string $path): array
+    {
+        $attribute = ($method?->getAttributes(ApiVersion::class)[0] ?? null)
+            ?? ($controller->getAttributes(ApiVersion::class)[0] ?? null);
+        if ($attribute === null) {
+            return [$path, []];
+        }
+
+        $version = $attribute->newInstance();
+        if (!ApiVersionSelector::valid($version->version) || !in_array($version->strategy, ['url', 'header', 'query'], true)) {
+            throw new \InvalidArgumentException('Invalid #[ApiVersion] on ' . $controller->getName() . '::' . ($method?->getName() ?? '?'));
+        }
+
+        if ($version->strategy === 'url') {
+            $segment = 'v' . ltrim($version->version, 'v');
+            if (preg_match('~\A/api/(v[0-9]+(?:\.[0-9]+)*)(?:/|\z)~', $path, $match)) {
+                if ($match[1] !== $segment) {
+                    throw new \InvalidArgumentException('Explicit API path version conflicts with #[ApiVersion]: ' . $path);
+                }
+            } else {
+                $suffix = $path === '/api' || str_starts_with($path, '/api/') ? substr($path, 4) : $path;
+                $path = rtrim('/api/' . $segment . $suffix, '/');
+            }
+        }
+        return [$path, [ApiVersionSelector::META => ['version' => $version->version, 'strategy' => $version->strategy]]];
     }
 
     /** @return array{_deprecation?: array{since: string, sunset: string, link: string, reason: string}} */

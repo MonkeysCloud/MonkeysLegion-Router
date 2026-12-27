@@ -93,11 +93,16 @@ final class CompiledRoutes
      * @param string        $path
      * @param string        $host         Current request host (for domain filtering).
      * @param callable|null $domainMatcher fn(string $pattern, string $host): bool
+     * @param callable|null $routeFilter   fn(RouteDefinition $route): bool
      *
      * @return list<string>
      */
-    public function getAllowedMethods(string $path, string $host = '', ?callable $domainMatcher = null): array
-    {
+    public function getAllowedMethods(
+        string $path,
+        string $host = '',
+        ?callable $domainMatcher = null,
+        ?callable $routeFilter = null,
+    ): array {
         $allowed = [];
 
         // O(m) static lookup where m = number of HTTP methods
@@ -110,13 +115,17 @@ final class CompiledRoutes
                     continue;
                 }
 
+                if ($routeFilter !== null && !$routeFilter($route)) {
+                    continue;
+                }
+
                 $allowed[] = $method;
             }
         }
 
         foreach ($this->dynamicIndex as $method => $index) {
             // Skip if already found via static
-            if (in_array($method, $allowed, true)) {
+            if ($routeFilter === null && in_array($method, $allowed, true)) {
                 continue;
             }
             foreach ($index->matching($path) as [$route]) {
@@ -124,8 +133,14 @@ final class CompiledRoutes
                     continue;
                 }
 
+                if ($routeFilter !== null && !$routeFilter($route)) {
+                    continue;
+                }
+
                 $allowed[] = $method;
-                break;
+                if ($routeFilter === null) {
+                    break;
+                }
             }
         }
 

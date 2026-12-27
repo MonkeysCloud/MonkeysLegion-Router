@@ -22,6 +22,9 @@ final class UrlGenerator
      */
     private array $namedRoutes = [];
 
+    /** @var array<string, string> */
+    private array $queryVersions = [];
+
     private string $_baseUrl;
 
     public string $baseUrl {
@@ -44,8 +47,13 @@ final class UrlGenerator
      * @param list<string> $methods
      * @param list<string> $paramNames
      */
-    public function register(string $name, string $path, array $methods, array $paramNames): void
+    public function register(string $name, string $path, array $methods, array $paramNames, ?string $queryVersion = null): void
     {
+        if ($queryVersion === null) {
+            unset($this->queryVersions[$name]);
+        } else {
+            $this->queryVersions[$name] = $queryVersion;
+        }
         $this->namedRoutes[$name] = [
             'path'       => $path,
             'methods'    => $methods,
@@ -119,6 +127,9 @@ final class UrlGenerator
 
         // Remaining params → query string
         $remaining = array_diff_key($resolved, array_flip($usedParams));
+        if (isset($this->queryVersions[$name])) {
+            $remaining[ApiVersionSelector::QUERY] = $this->queryVersions[$name];
+        }
         if ($remaining !== []) {
             $path .= '?' . http_build_query($remaining);
         }

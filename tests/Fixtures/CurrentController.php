@@ -13,4 +13,10 @@ final class CurrentController
     {
         return Response::json([]);
     }
+
+    #[Route('GET', '/api/items')]
+    public function unversioned(): Response
+    {
+        return Response::json(['version' => null]);
+    }
 }
