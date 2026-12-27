@@ -453,7 +453,8 @@ final class Router
                     $handler = [$instance, $handler[1]];
                 }
 
-                return call_user_func_array($handler, $this->resolveHandlerArgs($handler, $req, $result));
+                $args = $this->resolveHandlerArgs($handler, $req, $result);
+                return $args === null ? $this->handleNotFound($req) : call_user_func_array($handler, $args);
             });
 
             $response = $pipeline->process($request, $finalHandler);
@@ -617,9 +618,9 @@ final class Router
      *   show(string $domain)                             → receives route param directly
      *   show(ServerRequestInterface $request, string $domain) → both
      *
-     * @return list<mixed>
+     * @return list<mixed>|null Null if a matched route value cannot bind to a backed enum.
      */
-    private function resolveHandlerArgs(callable|array $handler, ServerRequestInterface $request, MatchResult $result): array
+    private function resolveHandlerArgs(callable|array $handler, ServerRequestInterface $request, MatchResult $result): ?array
     {
         try {
             if (is_array($handler) && count($handler) === 2) {
@@ -647,6 +648,30 @@ final class Router
                 || is_a($typeName, ServerRequestInterface::class, true)
             )) {
                 $args[] = $request;
+                continue;
+            }
+
+            // Bind enums only from the matched path or configured route defaults,
+            // not from arbitrary request attributes added by middleware.
+            if ($paramType instanceof \ReflectionNamedType && !$paramType->isBuiltin()
+                && (in_array($paramName, $result->route->paramNames, true) || array_key_exists($paramName, $result->route->defaults))
+                && enum_exists($paramType->getName()) && is_subclass_of($paramType->getName(), \BackedEnum::class)) {
+                $value = $result->param($paramName);
+                if ($value === null) {
+                    if ($param->isDefaultValueAvailable()) {
+                        $args[] = $param->getDefaultValue();
+                    } elseif ($param->allowsNull()) {
+                        $args[] = null;
+                    } else {
+                        return null;
+                    }
+                } else {
+                    $case = $this->bindBackedEnum($typeName, $value);
+                    if ($case === null) {
+                        return null;
+                    }
+                    $args[] = $case;
+                }
                 continue;
             }
 
@@ -680,6 +705,28 @@ final class Router
         }
 
         return $args;
+    }
+
+    /** @param class-string<\BackedEnum> $type */
+    private function bindBackedEnum(string $type, mixed $value): ?\BackedEnum
+    {
+        if ($value instanceof $type) {
+            return $value;
+        }
+
+        $backing = (new \ReflectionEnum($type))->getBackingType()?->getName();
+        if ($backing === 'string') {
+            return is_string($value) ? $type::tryFrom($value) : null;
+        }
+        if (is_string($value)) {
+            $integer = (int) $value;
+            // Reject truncation, overflows, and alternative spellings such as 01.
+            if ((string) $integer !== $value) {
+                return null;
+            }
+            $value = $integer;
+        }
+        return is_int($value) ? $type::tryFrom($value) : null;
     }
 
     /**

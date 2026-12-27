@@ -13,7 +13,7 @@ High-performance, attribute-driven HTTP router for the MonkeysLegion framework.
 | **Attribute-Driven** | `#[Route]`, `#[RoutePrefix]`, `#[Middleware]`, `#[ApiResource]`, `#[Throttle]`, `#[WithoutMiddleware]` |
 | **Controller Auto-Scanning** | Zero-config directory scanning for annotated controllers |
 | **Auto-CRUD** | `#[ApiResource]` generates 5 RESTful routes automatically |
-| **Route Model Binding** | Objects with `id`, `getRouteKey()`, or `BackedEnum` auto-resolved in URL generation |
+| **Route Parameter Binding** | Backed enums in incoming handler arguments; `id`, `getRouteKey()`, and backed enums in URL generation |
 | **Signed URLs** | HMAC-SHA256 signed URLs with expiration support |
 | **Route Cache** | Compiled routes cached as PHP files with OPcache warm-up |
 | **Rate Limiting** | Per-route `#[Throttle]` attribute with IP/user/route strategies |
@@ -79,6 +79,21 @@ final class UserController
     }
 }
 ```
+
+### Backed enum parameters
+
+```php
+enum ItemState: string
+{
+    case Draft = 'draft';
+    case Published = 'published';
+}
+
+#[Route('GET', '/items/{state}', name: 'items.by-state')]
+public function index(ItemState $state): Response { /* ... */ }
+```
+
+`/items/published` injects `ItemState::Published`. Binding uses the path parameter or route default with the same name, not arbitrary request attributes. String backing values match exactly; integer backing values use canonical decimal spelling (`1`, `0`, `-1`, not `01` or `+1`). An invalid value returns the router's 404 response without invoking the handler, even for a nullable parameter or one with a PHP default. An omitted optional segment uses the configured route default, then the PHP default or `null` when allowed. This works with cached routes and does not change the raw path values exposed as request attributes. Unit enums and union types are not bound automatically.
 
 ### API versioning
 
