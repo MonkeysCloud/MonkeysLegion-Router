@@ -5,6 +5,7 @@ namespace MonkeysLegion\Router;
 
 use MonkeysLegion\Http\Message\Response;
 use MonkeysLegion\Http\Message\Stream;
+use MonkeysLegion\Router\EntityBinding\EntityBindings;
 use MonkeysLegion\Router\Middleware\CallableHandlerAdapter;
 use MonkeysLegion\Router\Middleware\MiddlewarePipeline;
 
@@ -422,6 +423,10 @@ final class Router
                 $request = $request->withAttribute('api_version', $result->route->meta[ApiVersionSelector::META]['version']);
             }
 
+            if (isset($result->route->meta['meta'])) {
+                $request = $request->withAttribute('_route_meta', $result->route->meta['meta']);
+            }
+
             // Attach throttle info if present
             if (isset($result->route->meta['throttle'])) {
                 $request = $request->withAttribute('_route_throttle', $result->route->meta['throttle']);
@@ -618,7 +623,7 @@ final class Router
      *   show(string $domain)                             → receives route param directly
      *   show(ServerRequestInterface $request, string $domain) → both
      *
-     * @return list<mixed>|null Null if a matched route value cannot bind to a backed enum.
+     * @return list<mixed>|null Null if a matched route value cannot bind to an enum or entity.
      */
     private function resolveHandlerArgs(callable|array $handler, ServerRequestInterface $request, MatchResult $result): ?array
     {
@@ -635,10 +640,19 @@ final class Router
             return [$request, ...array_values($result->parameters)];
         }
 
-        $args = [];
+        $parameters = $ref->getParameters();
+        $entities = EntityBindings::resolve($parameters, $result, $request, $this->container);
+        if ($entities === null) {
+            return null;
+        }
 
-        foreach ($ref->getParameters() as $param) {
+        $args = [];
+        foreach ($parameters as $param) {
             $paramName = $param->getName();
+            if (array_key_exists($paramName, $entities)) {
+                $args[] = $entities[$paramName];
+                continue;
+            }
             $paramType = $param->getType();
             $typeName  = ($paramType instanceof \ReflectionNamedType) ? $paramType->getName() : null;
 

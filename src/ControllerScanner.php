@@ -6,6 +6,7 @@ namespace MonkeysLegion\Router;
 use MonkeysLegion\Router\Attributes\ApiResource;
 use MonkeysLegion\Router\Attributes\ApiVersion;
 use MonkeysLegion\Router\Attributes\Deprecated;
+use MonkeysLegion\Router\Attributes\Meta;
 use MonkeysLegion\Router\Attributes\Middleware as MiddlewareAttribute;
 use MonkeysLegion\Router\Attributes\Route as RouteAttribute;
 use MonkeysLegion\Router\Attributes\RoutePrefix;
@@ -135,7 +136,12 @@ final class ControllerScanner
             }
 
             // Route attributes
-            foreach ($method->getAttributes(RouteAttribute::class) as $attr) {
+            $routes = $method->getAttributes(RouteAttribute::class);
+            if ($routes === []) {
+                continue;
+            }
+            $userMeta = $this->userMeta($ref, $method);
+            foreach ($routes as $attr) {
                 $route = $attr->newInstance();
 
                 $fullPath = $controllerPrefix . ($route->path === '' ? '' : '/' . ltrim($route->path, '/'));
@@ -148,6 +154,7 @@ final class ControllerScanner
                     'description' => $route->description,
                     'handler'     => [$ref->getName(), $method->getName()],
                     ...$route->meta,
+                    ...$userMeta,
                 ];
 
                 [$fullPath, $version] = $this->versionedPath($ref, $method, $fullPath);
@@ -223,12 +230,25 @@ final class ControllerScanner
                     $resource->middleware,
                     meta: [
                         'handler' => [$ref->getName(), $action],
+                        ...$this->userMeta($ref, $method),
                         ...$this->deprecationMeta($ref, $method),
                         ...$version,
                     ],
                 );
             }
         }
+    }
+
+    /** @return array{meta?: array<array-key, mixed>} */
+    private function userMeta(ReflectionClass $controller, ?ReflectionMethod $method): array
+    {
+        $values = [];
+        foreach ([...$controller->getAttributes(Meta::class), ...($method?->getAttributes(Meta::class) ?? [])] as $attr) {
+            $entry = $attr->newInstance();
+            $values[$entry->key] = $entry->value;
+        }
+
+        return $values === [] ? [] : ['meta' => $values];
     }
 
     /** @return array{string, array{_api_version?: array{version: string, strategy: string}}} */
