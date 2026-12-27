@@ -159,6 +159,8 @@ final class Router
                 $path,
                 [$method],
                 $this->extractParamNames($path),
+                ($meta[ApiVersionSelector::META]['strategy'] ?? null) === 'query'
+                    ? $meta[ApiVersionSelector::META]['version'] : null,
             );
         }
 
@@ -199,6 +201,8 @@ final class Router
                 $path,
                 [$method],
                 $this->extractParamNames($path),
+                ($meta[ApiVersionSelector::META]['strategy'] ?? null) === 'query'
+                    ? $meta[ApiVersionSelector::META]['version'] : null,
             );
         }
 
@@ -339,6 +343,18 @@ final class Router
     {
         $this->compiled   = $compiled;
         $this->isCompiled = true;
+        foreach ($compiled->allRoutes() as $route) {
+            if ($route->name !== '') {
+                $version = $route->meta[ApiVersionSelector::META] ?? [];
+                $this->urlGenerator->register(
+                    $route->name,
+                    $route->path,
+                    [$route->method],
+                    $this->extractParamNames($route->path),
+                    ($version['strategy'] ?? null) === 'query' ? $version['version'] : null,
+                );
+            }
+        }
     }
 
     // ── Dispatch ───────────────────────────────────────────────
@@ -363,6 +379,7 @@ final class Router
 
         $host   = $request->getUri()->getHost();
         $isHead = ($method === 'HEAD');
+        $versions = new ApiVersionSelector($request);
 
         // HEAD → try HEAD first, then fallback to GET
         $methodsToTry = $isHead ? ['HEAD', 'GET'] : [$method];
@@ -373,12 +390,16 @@ final class Router
             $candidates = $this->compiled->matchAll($tryMethod, $path);
 
             $result = null;
+            $bestRank = PHP_INT_MAX;
             foreach ($candidates as $candidate) {
                 if ($candidate->route->domain !== '' && !$this->matchesDomain($candidate->route->domain, $host)) {
                     continue;
                 }
-                $result = $candidate;
-                break;
+                $rank = $versions->rank($candidate->route);
+                if ($rank >= 0 && ($result === null || $rank < $bestRank)) {
+                    $result = $candidate;
+                    $bestRank = $rank;
+                }
             }
 
             if ($result === null) {
@@ -395,6 +416,10 @@ final class Router
                 if (!isset($result->parameters[$name])) {
                     $request = $request->withAttribute($name, $default);
                 }
+            }
+
+            if (isset($result->route->meta[ApiVersionSelector::META]['version'])) {
+                $request = $request->withAttribute('api_version', $result->route->meta[ApiVersionSelector::META]['version']);
             }
 
             // Attach throttle info if present
@@ -450,11 +475,16 @@ final class Router
                 $response = $response->withBody(Stream::createFromString(''));
             }
 
-            return $response;
+            return $versions->decorate($response);
         }
 
-        // OPTIONS auto-response (domain-aware)
-        $allowedMethods = $this->compiled->getAllowedMethods($path, $host, $this->matchesDomain(...));
+        // OPTIONS and 405 must only advertise methods available to this request.
+        $allowedMethods = $this->compiled->getAllowedMethods(
+            $path,
+            $host,
+            $this->matchesDomain(...),
+            static fn (RouteDefinition $route): bool => $versions->rank($route) >= 0,
+        );
         if ($method === 'OPTIONS' && $allowedMethods !== []) {
             $allowedMethods[] = 'OPTIONS';
             if (in_array('GET', $allowedMethods, true) && !in_array('HEAD', $allowedMethods, true)) {
@@ -463,11 +493,11 @@ final class Router
             $unique = array_unique($allowedMethods);
             sort($unique);
 
-            return new Response(
+            return $versions->decorate(new Response(
                 Stream::createFromString(''),
                 200,
                 ['Allow' => implode(', ', $unique), 'Content-Length' => '0'],
-            );
+            ));
         }
 
         // 405 Method Not Allowed
@@ -475,15 +505,15 @@ final class Router
             if (in_array('GET', $allowedMethods, true) && !in_array('HEAD', $allowedMethods, true)) {
                 $allowedMethods[] = 'HEAD';
             }
-            return $this->handleMethodNotAllowed($request, array_unique($allowedMethods));
+            return $versions->decorate($this->handleMethodNotAllowed($request, array_unique($allowedMethods)));
         }
 
         // Fallback handler
         if ($this->fallbackHandler !== null) {
-            return ($this->fallbackHandler)($request);
+            return $versions->decorate(($this->fallbackHandler)($request));
         }
 
-        return $this->handleNotFound($request);
+        return $versions->decorate($this->handleNotFound($request));
     }
 
     // ── URL generation ─────────────────────────────────────────
