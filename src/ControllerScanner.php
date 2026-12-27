@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace MonkeysLegion\Router;
 
 use MonkeysLegion\Router\Attributes\ApiResource;
+use MonkeysLegion\Router\Attributes\Deprecated;
 use MonkeysLegion\Router\Attributes\Middleware as MiddlewareAttribute;
 use MonkeysLegion\Router\Attributes\Route as RouteAttribute;
 use MonkeysLegion\Router\Attributes\RoutePrefix;
@@ -11,6 +12,7 @@ use MonkeysLegion\Router\Attributes\Throttle;
 use MonkeysLegion\Router\Attributes\WithoutMiddleware;
 
 use ReflectionClass;
+use ReflectionMethod;
 
 /**
  * MonkeysLegion Framework — Router Package
@@ -147,6 +149,8 @@ final class ControllerScanner
                     ...$route->meta,
                 ];
 
+                $meta = [...$meta, ...$this->deprecationMeta($ref, $method)];
+
                 // Throttle attribute → meta
                 foreach ($method->getAttributes(Throttle::class) as $throttleAttr) {
                     $throttle = $throttleAttr->newInstance();
@@ -213,10 +217,31 @@ final class ControllerScanner
                     [$ref->getName(), $action],
                     $name,
                     $resource->middleware,
-                    meta: ['handler' => [$ref->getName(), $action]],
+                    meta: [
+                        'handler' => [$ref->getName(), $action],
+                        ...$this->deprecationMeta($ref, $ref->hasMethod($action) ? $ref->getMethod($action) : null),
+                    ],
                 );
             }
         }
+    }
+
+    /** @return array{_deprecation?: array{since: string, sunset: string, link: string, reason: string}} */
+    private function deprecationMeta(ReflectionClass $controller, ?ReflectionMethod $method): array
+    {
+        $attribute = ($method?->getAttributes(Deprecated::class)[0] ?? null)
+            ?? ($controller->getAttributes(Deprecated::class)[0] ?? null);
+        if ($attribute === null) {
+            return [];
+        }
+
+        $deprecated = $attribute->newInstance();
+        return ['_deprecation' => [
+            'since' => $deprecated->since !== '' ? $deprecated->since : 'true',
+            'sunset' => $deprecated->sunset,
+            'link' => $deprecated->link !== '' ? '<' . $deprecated->link . '>; rel="deprecation"' : '',
+            'reason' => $deprecated->reason,
+        ]];
     }
 
     /**

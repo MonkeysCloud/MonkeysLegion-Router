@@ -80,6 +80,26 @@ final class UserController
 }
 ```
 
+### Deprecating a route
+
+```php
+use MonkeysLegion\Router\Attributes\Deprecated;
+use MonkeysLegion\Router\Attributes\Route;
+
+#[Route('GET', '/api/v1/users')]
+#[Deprecated(
+    since: '@1793491200',
+    sunset: 'Wed, 11 Nov 2026 23:59:59 GMT',
+    link: 'https://docs.example.com/migrate',
+    reason: 'Use /api/v2/users instead',
+)]
+public function index(): Response { /* ... */ }
+```
+
+On discovered `#[Route]` and `#[ApiResource]` endpoints, Router adds `Deprecation`, optional `Sunset`, and a `Link` with `rel="deprecation"` without dropping existing links. A method attribute replaces the controller-level settings, including omitted fields. Use `@` followed by Unix seconds for an RFC 9745 deprecation date and an HTTP date for RFC 8594 `Sunset`. Omitting `since` emits the legacy `Deprecation: true` marker. `reason` is stored as route metadata, not sent as a header.
+
+No middleware registration is needed for discovered routes. Rebuild route caches after upgrading or changing the attribute. Manually registered handlers are not scanned; this does not change route selection, add version negotiation, or disable a route on its sunset date.
+
 ## #[ApiResource] Auto-CRUD
 
 ```php
