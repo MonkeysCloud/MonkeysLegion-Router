@@ -92,7 +92,7 @@ final class UrlGenerator
                 $resolved[$key] = match (true) {
                     property_exists($value, 'id')           => (string) $value->id,
                     method_exists($value, 'getRouteKey')    => (string) $value->getRouteKey(),
-                    $value instanceof \BackedEnum           => $value->value,
+                    $value instanceof \BackedEnum          => (string) $value->value,
                     default => throw new InvalidArgumentException(
                         "Cannot resolve object of type " . $value::class . " to a route parameter."
                     ),
