@@ -95,6 +95,24 @@ public function index(ItemState $state): Response { /* ... */ }
 
 `/items/published` injects `ItemState::Published`. Binding uses the path parameter or route default with the same name, not arbitrary request attributes. String backing values match exactly; integer backing values use canonical decimal spelling (`1`, `0`, `-1`, not `01` or `+1`). An invalid value returns the router's 404 response without invoking the handler, even for a nullable parameter or one with a PHP default. An omitted optional segment uses the configured route default, then the PHP default or `null` when allowed. This works with cached routes and does not change the raw path values exposed as request attributes. Unit enums and union types are not bound automatically.
 
+### Scoped entity parameters
+
+```php
+use MonkeysLegion\Router\Attributes\BindEntity;
+
+#[Route('GET', '/teams/{team}/items/{item}')]
+public function show(
+    #[BindEntity(TeamResolver::class)] Team $team,
+    #[BindEntity(ItemResolver::class, parent: 'team')] Item $item,
+): Response { /* ... */ }
+```
+
+Register each resolver in the router's PSR-11 container. It implements `MonkeysLegion\Router\EntityBinding\EntityResolverInterface`, receiving the expected class, matched route key, resolved parent (if scoped), and request. The child resolver must perform a parent-constrained lookup (for example, `WHERE team_id = :team AND slug = :slug`) and return `null` on miss. Router resolves parents before children regardless of signature order and never retries a scoped lookup without its parent. A missing entity returns 404; an omitted optional key binds to `null` only for a nullable parameter. Lookups run after route middleware and work with cached routes. **Binding is not authorization**: enforce access to the resolved records in your application.
+
+### Route metadata
+
+Use repeatable `#[Meta('key', $value)]` attributes (from `MonkeysLegion\Router\Attributes`) on discovered controllers or actions, including API resources. Values may be scalars, `null`, or nested arrays. The last declaration wins within each scope; methods replace class values by key without merging nested arrays. Middleware and handlers read the user map with `$request->getAttribute('_route_meta', [])`. Routing internals remain separate. Rebuild route caches after adding or changing metadata.
+
 ### API versioning
 
 Add `#[ApiVersion]` (from `MonkeysLegion\Router\Attributes`) to a discovered controller or action. A method declaration overrides the controller setting. The selected route provides its declared identifier as `$request->getAttribute('api_version')`.
@@ -221,6 +239,20 @@ $signed->validate($url); // true
 
 $url = $signed->temporarySignedRoute('download', 300, ['file' => 'report.pdf']);
 ```
+
+### Single-use signed URLs
+
+```php
+use MonkeysLegion\Router\SignedUrl\SqliteSingleUseTokenStore;
+
+$store = new SqliteSingleUseTokenStore('/private/app-state/signed-urls.sqlite');
+$signed = new SignedUrlGenerator($router->getUrlGenerator(), $secret, singleUseStore: $store);
+$url = $signed->generateSingleUse('confirm-action', 300, ['id' => 42]);
+```
+
+At redemption, check the intended action and application permissions, then pass the original URL (including the original query order and authority if signed) to `consumeSingleUse()`. Proceed only if it returns `true`. A successful claim cannot be undone if the later action fails; use a confirmation POST rather than consuming on a link preview or GET. `validate()` never consumes and does not authorize single-use URLs. Ordinary signed URLs are unchanged.
+
+Use a dedicated, persistent SQLite file shared by all workers on one host, outside the web root, with `pdo_sqlite` and SQLite 3.24+. Schedule `$store->pruneExpired()` to remove expired rows. Multi-host deployments need a shared implementation of `SingleUseTokenStoreInterface` that guarantees atomic consumption; separate PSR-16 `get()` and `delete()` calls do not.
 
 ## Route Constraints
 
